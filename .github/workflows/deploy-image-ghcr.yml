@@ -1,32 +1,96 @@
+name: Build and Push Docker Image
+
 on:
   push:
+    branches:
+    - master
   workflow_dispatch:
+    inputs:
+      dnsmasq_version:
+        description: 'Override DNSMASQ_VERSION (leave empty to use repository variable)'
+        required: false
+        type: string
+      platforms:
+        description: 'Override platforms (leave empty to use repository variable)'
+        required: false
+        type: string
 
 env:
   IMAGE_NAME: dnsmasq
-  TAG_LATEST: latest
-  TAG_CURRENT: v$(date +%Y%m%d)
+  REGISTRY: ghcr.io
 
 jobs:
-  build:
-    name: Deploy to ghcr.io
+  build-and-push:
+    name: Build & Push
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
     steps:
-    - name: Checkout master
-      uses: actions/checkout@v2
-    - name: Build
-      run: | 
-        docker build \
-        --tag ghcr.io/$GITHUB_ACTOR/${{env.IMAGE_NAME}}:${{env.TAG_CURRENT}} \
-        --tag ghcr.io/$GITHUB_ACTOR/${{env.IMAGE_NAME}}:${{env.TAG_LATEST}} \
-        .
-    - name: Docker login
-      if: ${{ github.ref_name == 'master' }}
-      run: >-
-        echo "${{ secrets.GITHUB_TOKEN }}"
-        | docker login -u "${{ github.actor }}" --password-stdin ghcr.io
-    - name: Push image to GitHub
-      if: ${{ github.ref_name == 'master' }}
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up QEMU
+      uses: docker/setup-qemu-action@v3
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Log in to GHCR
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Resolve version and platforms
+      id: meta
       run: |
-        docker push ghcr.io/$GITHUB_ACTOR/${{env.IMAGE_NAME}}:${{env.TAG_CURRENT}}
-        docker push ghcr.io/$GITHUB_ACTOR/${{env.IMAGE_NAME}}:${{env.TAG_LATEST}}
+        # Priority: workflow_dispatch input > repository variable > fail
+        if [ -n "${{ github.event.inputs.dnsmasq_version }}" ]; then
+          VERSION="${{ github.event.inputs.dnsmasq_version }}"
+        elif [ -n "${{ vars.DNSMASQ_VERSION }}" ]; then
+          VERSION="${{ vars.DNSMASQ_VERSION }}"
+        else
+          echo "ERROR: DNSMASQ_VERSION is not set." >&2
+          echo "Please set the repository variable DNSMASQ_VERSION (Settings → Secrets and variables → Actions → Variables)" >&2
+          echo "or pass it when manually triggering the workflow." >&2
+          exit 1
+        fi
+
+        if [ -n "${{ github.event.inputs.platforms }}" ]; then
+          PLATFORMS="${{ github.event.inputs.platforms }}"
+        elif [ -n "${{ vars.PLATFORMS }}" ]; then
+          PLATFORMS="${{ vars.PLATFORMS }}"
+        else
+          PLATFORMS="linux/amd64,linux/arm64"
+        fi
+
+        echo "version=${VERSION}" >> $GITHUB_OUTPUT
+        echo "platforms=${PLATFORMS}" >> $GITHUB_OUTPUT
+
+        # Tags
+        TAGS="${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:latest"
+        TAGS="${TAGS},${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${VERSION}"
+
+        if [ "${{ github.ref_type }}" = "tag" ]; then
+          TAGS="${TAGS},${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:${{ github.ref_name }}"
+        fi
+
+        echo "tags=${TAGS}" >> $GITHUB_OUTPUT
+
+    - name: Build and push
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        push: true
+        platforms: ${{ steps.meta.outputs.platforms }}
+        tags: ${{ steps.meta.outputs.tags }}
+        build-args: |
+          DNSMASQ_VERSION=${{ steps.meta.outputs.version }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+        labels: |
+          org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          org.opencontainers.image.version=${{ steps.meta.outputs.version }}
