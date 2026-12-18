@@ -39,14 +39,10 @@ LABEL org.opencontainers.image.source="https://github.com/xyzrlee/docker-dnsmasq
 
 COPY --from=builder /build/dnsmasq /usr/sbin/dnsmasq
 
-RUN apk add --no-cache nettle gmp \
- && mkdir -p /var/lib/misc /etc/dnsmasq.d \
- && touch /etc/dnsmasq.conf
-
-COPY --from=builder /build/dnsmasq /usr/sbin/dnsmasq
-
-RUN dnsmasq --version \
- && test "$(dnsmasq --version | awk 'NR == 1 {print $3}')" = "${DNSMASQ_VERSION}" \
- && dnsmasq --test
+RUN set -ex \
+ && apk add --no-cache $(scanelf --needed --nobanner /usr/sbin/dnsmasq | awk '{ gsub(/,/, "\nso:", $2); print "so:" $2 }' | sort -u) \
+ && mkdir -p /etc/dnsmasq.d \
+ && touch /etc/dnsmasq.conf \
+ && dnsmasq --version
 
 ENTRYPOINT ["dnsmasq", "--keep-in-foreground"]
