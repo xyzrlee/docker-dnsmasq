@@ -9,7 +9,14 @@ ARG DNSMASQ_VERSION
 RUN set -eu; \
     : "${DNSMASQ_VERSION:?DNSMASQ_VERSION is required}"
 
-RUN apk add --no-cache build-base curl ca-certificates pkgconf nettle-dev gmp-dev
+RUN apk add --no-cache \
+    build-base \
+    linux-headers \
+    curl \
+    ca-certificates \
+    pkgconf \
+    nettle-dev \
+    gmp-dev
 
 WORKDIR /build
 
@@ -29,6 +36,8 @@ ARG DNSMASQ_VERSION
 
 LABEL org.opencontainers.image.source="https://github.com/xyzrlee/docker-dnsmasq" \
       org.opencontainers.image.version="${DNSMASQ_VERSION}"
+
+COPY --from=builder /build/dnsmasq /usr/sbin/dnsmasq
 
 RUN apk add --no-cache nettle gmp \
  && mkdir -p /var/lib/misc /etc/dnsmasq.d \
