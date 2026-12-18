@@ -83,6 +83,8 @@ process() {
 
 if [ -n "${INPUT_DIR:-}" ]; then
     process
+    set -- "$@" "--conf-dir=${OUTPUT_DIR%/}"
+    log "dnsmasq 参数: $*"
 else
     log "未设置 INPUT_DIR，跳过文件处理"
 fi
