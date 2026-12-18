@@ -38,11 +38,13 @@ LABEL org.opencontainers.image.source="https://github.com/xyzrlee/docker-dnsmasq
       org.opencontainers.image.version="${DNSMASQ_VERSION}"
 
 COPY --from=builder /build/dnsmasq /usr/sbin/dnsmasq
+COPY entrypoint.sh /entrypoint.sh
 
 RUN set -ex \
  && apk add --no-cache $(scanelf --needed --nobanner /usr/sbin/dnsmasq | awk '{ gsub(/,/, "\nso:", $2); print "so:" $2 }' | sort -u) \
+ && apk add bash \
  && mkdir -p /etc/dnsmasq.d \
  && touch /etc/dnsmasq.conf \
  && dnsmasq --version
 
-ENTRYPOINT ["dnsmasq", "--keep-in-foreground"]
+ENTRYPOINT ["bash", "/entrypoint.sh", "--keep-in-foreground"]
